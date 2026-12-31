@@ -135,7 +135,7 @@ main{min-width:0}
 <header><strong><i>♠</i> River Club</strong><nav><select id=count aria-label="Number of bots"></select><button id=show aria-label="Show cards" title="Toggle bot cards"><svg width="19" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12Q12 -4 23 12Q12 28 1 12Z"/><circle cx="12" cy="12" r="3"/></svg><span>Show cards</span></button><button onclick="info.showModal()" title="Hand history and rules" aria-label="Hand history and rules"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 2 7M12 6v6l4 2"/></svg></button></nav></header>
 <main><div class=bar>Texas Hold’em <span></span> Blinds 5 / 10 <span></span><b id=hand></b></div><div id=arena></div><footer><section class="panel coach"><button id=toggle>Hide</button><b>✧ &nbsp;Hand coach</b><div id=hint aria-live=polite></div></section><section class=panel id=controls></section></footer></main>
 <dialog id="dealerHelp"><form method="dialog"><button>Close</button></form><h2>D means dealer</h2><p>The button moves one seat clockwise after each hand. From the flop onward, the dealer acts last if still in the hand. That lets you see everyone else’s move before deciding.</p></dialog>
-<dialog id=info><button onclick="info.close()">Close</button><h2>Hand history</h2><div id=history></div><p>Make the best five-card hand from your two cards and the board. D marks the dealer. Busted seats refill to 1,000 play chips next hand.</p><p>Percentages estimate equity, counting a share of ties. Unknown hands are sampled at random. Side pots pay separately. The coach uses equity and pot odds, without predicting future bets or bluffs.</p></dialog>
+<dialog id=info><button onclick="info.close()">Close</button><h2>Hand history</h2><div id=history></div><p>Make the best five-card hand from your two cards and the board. D marks the dealer. Busted seats refill to 1,000 play chips next hand.</p><p>Percentages estimate equity, counting a share of ties. Unknown hands are sampled at random. Side pots pay separately. Raise and bet break-even divide the extra chips you risk by the final pot you can win. The named bot calls, other players fold unless already all-in, and nobody bets again. With side pots, this is the required average share across eligible pots. The coach uses equity and pot odds, without predicting future bets or bluffs.</p></dialog>
 <dialog id=reset><h2>Start a new table?</h2><p>Changing opponents ends this hand and resets stacks to 1,000 chips.</p><button class=gold onclick="reset.close();start(+count.value)">Start table</button><button onclick="reset.close()">Cancel</button></dialog>
 <script>
 const $=id=>document.getElementById(id),count=$('count'),reset=$('reset'),info=$('info'),show=$('show'),toggle=$('toggle')
@@ -161,9 +161,7 @@ function score(cards){
 }
 let P,B,D,H,dealer,turn,price,step,done,reveal=false,auto=false,timer,log,result,odds=[],coach=true,street
 const live=()=>P.filter(p=>!p.fold),pot=()=>sum(P.map(p=>p.total)),next=i=>(i+1)%P.length,known=p=>!p.i||reveal||auto&&!p.fold||done&&live().length>1&&!p.fold
-let winRate=0,tieRate=0
 function equity(view,N){
- let wins=0,ties=0
  let a=live(),seen=view? [view]:P.filter(known),d=deck.filter(c=>!B.includes(c)&&!seen.some(p=>p.h.includes(c))),e=P.map(()=>0)
  let exact=a.every(p=>seen.includes(p))&&B.length>=4
  if(exact)N=B.length==5?1:d.length
@@ -171,10 +169,8 @@ function equity(view,N){
  let pool=d.slice(),board=B.slice()
  while(board.length<5)board.push(exact?d[i]:draw(pool))
  let vals=a.map(p=>score(board.concat(seen.includes(p)?p.h:[draw(pool),draw(pool)]))),best=Math.max(...vals),w=a.filter((p,j)=>vals[j]==best)
- if(!view&&w.includes(P[0])){if(w.length===1)wins++;else ties++}
  for(let p of w)e[p.i]+=1/w.length
  }
- if(!view){winRate=wins/N;tieRate=ties/N}
  return e.map(x=>x/N)
 }
 function start(n){P=names.slice(0,n+1).map((name,i)=>({i,name,stack:1000}));H=0;dealer=n==1?0:n-2;deal()}
@@ -256,6 +252,20 @@ function handRead(p){
  }
  return label
 }
+// One caller, no further betting. Prefer the current bettor if they can cover.
+function raiseThreshold(p,target){
+ const rivals=live().filter(q=>q!==p)
+ const reach=q=>Math.min(target,q.bet+q.stack)
+ const caller=rivals.filter(q=>q.stack&&reach(q)>price)
+   .sort((a,b)=>reach(b)-reach(a)||b.bet-a.bet)[0]
+ if(!caller)return ''
+ const matched=reach(caller),risk=matched-p.bet
+ const eligible=p.total+risk
+ const finalPot=risk+sum(P.map(q=>Math.min(eligible,q.total+(q===caller?matched-q.bet:0))))
+ const split=rivals.some(q=>q!==caller&&!q.stack&&q.total<eligible)
+ const assumption=caller.name+' calls'+(matched<target?' all-in':'')+(rivals.some(q=>q!==caller&&!q.stack)?' + existing all-ins':' only')
+ return '<div class="chance"><b>'+(price?'Raise':'Bet')+' break-even '+pct(risk/finalPot)+'</b> · '+assumption+(split?' · across pots':'')+'</div>'
+}
 function explain(p,e,action,strong,cost,needed,target){
  const ranksInHand=p.h.map(c=>c%13).sort((a,b)=>b-a),[hi,lo]=ranksInHand
  const plural=['twos','threes','fours','fives','sixes','sevens','eights','nines','tens','jacks','queens','kings','aces']
@@ -280,7 +290,7 @@ function explain(p,e,action,strong,cost,needed,target){
  const compact=innerWidth<821||innerHeight<690
  const brief=(draw?'You have a '+draw+'. ':!B.length&&pair&&hi===12?'Aces are the strongest starting hand. ':label.endsWith('on the board')?'Everyone can play the board. ':'')+(strong?'Your '+pct(e)+' equity beats an equal share of '+pct(1/live().length)+'. Build the pot while weaker hands may call.':!cost?'Checking is free. Keep the pot small without risking more chips.':e<needed?'Your '+pct(e)+' equity is below the '+pct(needed)+' needed. Fold to save '+cost+' chips.':'Your '+pct(e)+' equity covers the '+pct(needed)+' needed. Call to keep the cost down.')
  return `<div class="decision"><strong>${action}</strong><span>${label}</span></div>
- ${strong?'<div class="chance">Vs '+(live().length-1)+' bot'+(live().length===2?'':'s')+' · <b>'+pct(winRate)+' win</b> · '+pct(tieRate)+' tie</div>':''}
+ ${strong?raiseThreshold(p,target):''}
  <div class="figures"><span>Your equity<b>${pct(e)}</b></span><span>To call<b>${cost||'Free'}</b></span><span>Call break-even<b>${pct(needed)}</b></span></div>
  <div class="reason"><b>Why this move?</b><div>${compact?brief:read+' '+why}</div></div>`
 }
