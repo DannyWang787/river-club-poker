@@ -131,6 +131,16 @@ main{min-width:0}
 .player:not(.hero) .tag,.player:not(.hero) .odds{font-size:11px}
 }
 @media(max-width:355px){nav{gap:3px}nav button{padding:6px}strong{font-size:16px}.figures span{font-size:11px}}
+
+.action-equity{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;font-size:13px;color:#a9b4c2}
+.action-equity b{color:#75eac1;font-size:16px;margin-left:3px}
+.actions button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0}
+.actions button:has(.action-prob){padding-top:8px;padding-bottom:8px}
+.action-prob{font-size:12px;font-weight:600;line-height:1.15;white-space:nowrap}
+.raise-assumption{font-size:12px;text-align:right;color:#a9b4c2;margin-top:5px;line-height:1.2}
+.coach .reason{margin-top:7px}
+@media(max-width:820px),(max-height:760px){.action-equity{margin-bottom:5px;font-size:12px}.action-equity b{font-size:14px}.actions button:has(.action-prob){padding-top:6px;padding-bottom:6px}.action-prob{font-size:11px}.raise-assumption{font-size:11px;margin-top:3px}}
+@media(max-width:355px){.action-equity{font-size:11px}.action-prob{font-size:10px}}
 </style>
 <header><strong><i>♠</i> River Club</strong><nav><select id=count aria-label="Number of bots"></select><button id=show aria-label="Show cards" title="Toggle bot cards"><svg width="19" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12Q12 -4 23 12Q12 28 1 12Z"/><circle cx="12" cy="12" r="3"/></svg><span>Show cards</span></button><button onclick="info.showModal()" title="Hand history and rules" aria-label="Hand history and rules"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 2 7M12 6v6l4 2"/></svg></button></nav></header>
 <main><div class=bar>Texas Hold’em <span></span> Blinds 5 / 10 <span></span><b id=hand></b></div><div id=arena></div><footer><section class="panel coach"><button id=toggle>Hide</button><b>✧ &nbsp;Hand coach</b><div id=hint aria-live=polite></div></section><section class=panel id=controls></section></footer></main>
@@ -258,13 +268,13 @@ function raiseThreshold(p,target){
  const reach=q=>Math.min(target,q.bet+q.stack)
  const caller=rivals.filter(q=>q.stack&&reach(q)>price)
    .sort((a,b)=>reach(b)-reach(a)||b.bet-a.bet)[0]
- if(!caller)return ''
+ if(!caller)return null
  const matched=reach(caller),risk=matched-p.bet
  const eligible=p.total+risk
  const finalPot=risk+sum(P.map(q=>Math.min(eligible,q.total+(q===caller?matched-q.bet:0))))
  const split=rivals.some(q=>q!==caller&&!q.stack&&q.total<eligible)
  const assumption=caller.name+' calls'+(matched<target?' all-in':'')+(rivals.some(q=>q!==caller&&!q.stack)?' + existing all-ins':' only')
- return '<div class="chance"><b>'+(price?'Raise':'Bet')+' break-even '+pct(risk/finalPot)+'</b> · '+assumption+(split?' · across pots':'')+'</div>'
+ return {percent:pct(risk/finalPot),assumption:assumption+(split?' · across pots':'')}
 }
 function explain(p,e,action,strong,cost,needed,target){
  const ranksInHand=p.h.map(c=>c%13).sort((a,b)=>b-a),[hi,lo]=ranksInHand
@@ -290,8 +300,6 @@ function explain(p,e,action,strong,cost,needed,target){
  const compact=innerWidth<821||innerHeight<690
  const brief=(draw?'You have a '+draw+'. ':!B.length&&pair&&hi===12?'Aces are the strongest starting hand. ':label.endsWith('on the board')?'Everyone can play the board. ':'')+(strong?'Your '+pct(e)+' equity beats an equal share of '+pct(1/live().length)+'. Build the pot while weaker hands may call.':!cost?'Checking is free. Keep the pot small without risking more chips.':e<needed?'Your '+pct(e)+' equity is below the '+pct(needed)+' needed. Fold to save '+cost+' chips.':'Your '+pct(e)+' equity covers the '+pct(needed)+' needed. Call to keep the cost down.')
  return `<div class="decision"><strong>${action}</strong><span>${label}</span></div>
- ${strong?raiseThreshold(p,target):''}
- <div class="figures"><span>Your equity<b>${pct(e)}</b></span><span>To call<b>${cost||'Free'}</b></span><span>Call break-even<b>${pct(needed)}</b></span></div>
  <div class="reason"><b>Why this move?</b><div>${compact?brief:read+' '+why}</div></div>`
 }
 function render(){
@@ -313,8 +321,12 @@ function render(){
  let {cost,min,max,raise}=limits(p),target=Math.min(max,Math.max(min,price+Math.round((pot()+cost)/2))),verb=price?'Raise':'Bet',needed=cost/(sum(P.map(q=>Math.min(q.total,p.total+cost)))+cost||1)
  let strong=raise&&e>1/live().length*1.35&&e>needed+.14,action=strong?verb+' to '+target:cost?e<needed?'Fold':'Call '+cost:'Check'
  h.innerHTML=explain(p,e,action,strong,cost,needed,target)
- c.innerHTML=(raise?`<div class=row><label for=size>${verb} to</label><input id=size type=range min=${min} max=${max} value=${target}><button onclick="sizeTo(.5)">½ pot</button><button onclick="sizeTo(1)">Pot</button><button onclick="sizeTo(Infinity)">All-in</button></div>`:'')+`<div class=actions><button onclick="act(-1)">Fold</button><button onclick="act(0)">${cost?'Call '+cost:'Check'}</button>${raise?'<button id=raise onclick="act(+$(&quot;size&quot;).value)"></button>':''}</div>`
- if(raise){let el=$('size');el.oninput=()=>$('raise').textContent=(+el.value==max?'All-in':verb)+' '+el.value;el.oninput()}
+ c.innerHTML=`<div class="action-equity"><span>Your equity <b>${pct(e)}</b></span><span>Break-even equity by move</span></div>`+(raise?`<div class=row><label for=size>${verb} to</label><input id=size type=range min=${min} max=${max} value=${target}><button onclick="sizeTo(.5)">½ pot</button><button onclick="sizeTo(1)">Pot</button><button onclick="sizeTo(Infinity)">All-in</button></div>`:'')+`<div class=actions><button onclick="act(-1)">Fold</button><button onclick="act(0)"><span>${cost?'Call '+cost:'Check'}</span><small class="action-prob">${pct(needed)} break-even</small></button>${raise?'<button id=raise onclick="act(+$(&quot;size&quot;).value)"></button>':''}</div>`+(raise?'<div id=raise-assumption class="raise-assumption"></div>':'')
+ if(raise){let el=$('size');el.oninput=()=>{
+ const amount=+el.value,estimate=raiseThreshold(p,amount),label=(amount==max?'All-in':verb)+' '+amount
+ $('raise').innerHTML='<span>'+label+'</span>'+(estimate?'<small class="action-prob">'+estimate.percent+' break-even</small>':'')
+ $('raise-assumption').textContent=estimate?(price?'Raise':'Bet')+' assumes '+estimate.assumption+'.':''
+ };el.oninput()}
 }
 function sizeTo(f){$('size').value=isFinite(f)?price+Math.round((pot()+limits(P[0]).cost)*f):$('size').max;$('size').oninput()}
 count.innerHTML=[1,2,3,4,5].map(i=>'<option value='+i+'>'+i+' bot'+(i>1?'s':'')+'</option>').join('');count.value=3
