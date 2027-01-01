@@ -321,10 +321,10 @@ function render(){
  let {cost,min,max,raise}=limits(p),target=Math.min(max,Math.max(min,price+Math.round((pot()+cost)/2))),verb=price?'Raise':'Bet',needed=cost/(sum(P.map(q=>Math.min(q.total,p.total+cost)))+cost||1)
  let strong=raise&&e>1/live().length*1.35&&e>needed+.14,action=strong?verb+' to '+target:cost?e<needed?'Fold':'Call '+cost:'Check'
  h.innerHTML=explain(p,e,action,strong,cost,needed,target)
- c.innerHTML=`<div class="action-equity"><span>Your equity <b>${pct(e)}</b></span><span>Break-even equity by move</span></div>`+(raise?`<div class=row><label for=size>${verb} to</label><input id=size type=range min=${min} max=${max} value=${target}><button onclick="sizeTo(.5)">½ pot</button><button onclick="sizeTo(1)">Pot</button><button onclick="sizeTo(Infinity)">All-in</button></div>`:'')+`<div class=actions><button onclick="act(-1)">Fold</button><button onclick="act(0)"><span>${cost?'Call '+cost:'Check'}</span><small class="action-prob">${pct(needed)} break-even</small></button>${raise?'<button id=raise onclick="act(+$(&quot;size&quot;).value)"></button>':''}</div>`+(raise?'<div id=raise-assumption class="raise-assumption"></div>':'')
+ c.innerHTML=`<div class="action-equity"><span>Your equity <b>${pct(e)}</b></span></div>`+(raise?`<div class=row><label for=size>${verb} to</label><input id=size type=range min=${min} max=${max} value=${target}><button onclick="sizeTo(.5)">½ pot</button><button onclick="sizeTo(1)">Pot</button><button onclick="sizeTo(Infinity)">All-in</button></div>`:'')+`<div class=actions><button onclick="act(-1)">Fold</button><button onclick="act(0)"><span>${cost?'Call '+cost:'Check'}</span><small class="action-prob" title="Break-even equity">${pct(needed)}</small></button>${raise?'<button id=raise onclick="act(+$(&quot;size&quot;).value)"></button>':''}</div>`+(raise?'<div id=raise-assumption class="raise-assumption"></div>':'')
  if(raise){let el=$('size');el.oninput=()=>{
  const amount=+el.value,estimate=raiseThreshold(p,amount),label=(amount==max?'All-in':verb)+' '+amount
- $('raise').innerHTML='<span>'+label+'</span>'+(estimate?'<small class="action-prob">'+estimate.percent+' break-even</small>':'')
+ $('raise').innerHTML='<span>'+label+'</span>'+(estimate?'<small class="action-prob" title="Break-even equity">'+estimate.percent+'</small>':'')
  $('raise-assumption').textContent=estimate?(price?'Raise':'Bet')+' assumes '+estimate.assumption+'.':''
  };el.oninput()}
 }
